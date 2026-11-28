@@ -280,8 +280,11 @@ export function createDot({ getVh }) {
     };
     const Cb = (x1, y1, x2, y2, x, y) => {
       d += `C${f(x1)} ${f(y1)} ${f(x2)} ${f(y2)} ${f(x)} ${f(y)}`;
-      for (let k = 1; k <= 12; k++) {
-        const t = k / 12;
+      // un échantillon tous les ~3 px : le point, placé par interpolation, colle au trait dessiné
+      const poly = Math.hypot(x1 - cx0, y1 - cy0) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x - x2, y - y2);
+      const steps = Math.min(Math.max(Math.ceil(poly / 3), 4), 400);
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps;
         const u = 1 - t;
         const a = u * u * u;
         const b = 3 * u * u * t;
@@ -448,6 +451,23 @@ export function createDot({ getVh }) {
     path.style.strokeDasharray = L.toFixed(2);
 
     const G2 = { L, n, len, maxY };
+    // point du tracé à une longueur donnée, par interpolation entre échantillons
+    // (getPointAtLength, appelé à chaque image sur un tracé aussi long, coûtait cher au défilement)
+    const X = Float64Array.from(xs);
+    const Y = Float64Array.from(ys);
+    G2.point = (l) => {
+      let lo = 0;
+      let hi = n - 1;
+      if (l <= len[0]) return [X[0], Y[0]];
+      if (l >= len[hi]) return [X[hi], Y[hi]];
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (len[mid] <= l) lo = mid;
+        else hi = mid;
+      }
+      const t = (l - len[lo]) / (len[hi] - len[lo] || 1);
+      return [X[lo] + (X[hi] - X[lo]) * t, Y[lo] + (Y[hi] - Y[lo]) * t];
+    };
     // longueur à laquelle la pointe atteint une hauteur de page (cumul croissant de y)
     G2.at = (line) => {
       let lo = 0;
@@ -581,9 +601,9 @@ export function createDot({ getVh }) {
 
     // le trait s'arrête exactement là où est le point
     path.style.strokeDashoffset = (G.L - lenS).toFixed(2);
-    const p = path.getPointAtLength(lenS);
-    const x = p.x - window.scrollX;
-    const y = p.y - sy;
+    const p = G.point(lenS);
+    const x = p[0] - window.scrollX;
+    const y = p[1] - sy;
     el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`;
 
     // il s'étire dans le sens de sa course quand il va vite
